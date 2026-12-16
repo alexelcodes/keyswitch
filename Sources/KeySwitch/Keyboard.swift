@@ -66,6 +66,47 @@ enum Keyboard {
         return target
     }
 
+    /// Текст, который напечатают эти клавиши в указанной раскладке.
+    /// Например, клавиши `ghbdtn` в русской раскладке дадут «привет».
+    static func text(for keys: [Key], in layout: Layout) throws -> String {
+        guard let source = sources().first(where: { string(of: $0, kTISPropertyInputSourceID) == layout.id }),
+              let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+        else {
+            throw KeyboardError.layoutNotFound(layout.id)
+        }
+        let data = Unmanaged<CFData>.fromOpaque(pointer).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(data) else { throw KeyboardError.layoutNotFound(layout.id) }
+
+        return bytes.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { keyboardLayout in
+            var result = ""
+            for key in keys {
+                var modifiers = 0
+                if key.shift { modifiers |= shiftKey }
+                if key.capsLock { modifiers |= alphaLock }
+
+                var deadKeyState: UInt32 = 0
+                var length = 0
+                var chars = [UniChar](repeating: 0, count: 4)
+                let status = UCKeyTranslate(
+                    keyboardLayout,
+                    key.code,
+                    UInt16(kUCKeyActionDown),
+                    UInt32((modifiers >> 8) & 0xFF),
+                    UInt32(LMGetKbdType()),
+                    OptionBits(1 << kUCKeyTranslateNoDeadKeysBit),
+                    &deadKeyState,
+                    chars.count,
+                    &length,
+                    &chars
+                )
+                if status == noErr {
+                    result += String(utf16CodeUnits: chars, count: length)
+                }
+            }
+            return result
+        }
+    }
+
     // MARK: - Внутреннее
 
     /// Включённые раскладки клавиатуры, которые можно выбрать.

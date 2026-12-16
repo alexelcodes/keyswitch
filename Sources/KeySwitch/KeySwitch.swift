@@ -2,6 +2,7 @@ import Foundation
 
 @main
 struct KeySwitch {
+    @MainActor
     static func main() {
         let command = CommandLine.arguments.dropFirst().first ?? "show"
 
@@ -23,12 +24,23 @@ struct KeySwitch {
                 let after = try Keyboard.toggle()
                 print("\(before.name) → \(after.name)")
 
+            case "watch":
+                try KeyWatcher.run()
+
+            case "run":
+                TextReplacer.debug = CommandLine.arguments.contains("--debug")
+                try Switcher().run()
+
             default:
                 print("""
                 Использование: KeySwitch [команда]
                   show    — показать текущую раскладку (по умолчанию)
                   list    — список включённых раскладок
                   toggle  — переключить ABC ⇄ Русская
+                  watch   — показывать нажатия клавиш (нужен «Мониторинг ввода»)
+                  run     — рабочий режим: левый ⌥ перепечатывает слово в другой раскладке
+                            (нужны «Мониторинг ввода» и «Обход защиты системы и приложений»)
+                  run --debug — то же, но с подробностями замены (показывает текст перед курсором)
                 """)
             }
         } catch {
