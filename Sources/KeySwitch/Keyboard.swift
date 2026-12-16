@@ -1,0 +1,99 @@
+import Carbon
+
+/// Раскладка клавиатуры в удобном для нас виде.
+struct Layout: Sendable, Equatable {
+    /// Системный идентификатор, например "com.apple.keylayout.ABC".
+    let id: String
+    /// Название, как в меню ввода, например "ABC" или "Русская".
+    let name: String
+    /// Языки раскладки, например ["ru"].
+    let languages: [String]
+
+    var isRussian: Bool { languages.contains("ru") }
+}
+
+enum KeyboardError: Error, CustomStringConvertible {
+    case layoutNotFound(String)
+    case selectFailed(String, OSStatus)
+
+    var description: String {
+        switch self {
+        case .layoutNotFound(let what): "Раскладка не найдена: \(what)"
+        case .selectFailed(let id, let status): "Не удалось включить \(id) (код \(status))"
+        }
+    }
+}
+
+/// Работа с раскладками через Text Input Sources (Carbon).
+enum Keyboard {
+    /// Текущая раскладка клавиатуры.
+    static func current() -> Layout {
+        let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+        return layout(from: source)
+    }
+
+    /// Все включённые раскладки, на которые можно переключиться.
+    static func layouts() -> [Layout] {
+        sources().map(layout(from:))
+    }
+
+    /// Переключиться на раскладку с указанным ID.
+    static func select(id: String) throws {
+        guard let source = sources().first(where: { string(of: $0, kTISPropertyInputSourceID) == id }) else {
+            throw KeyboardError.layoutNotFound(id)
+        }
+        let status = TISSelectInputSource(source)
+        guard status == noErr else { throw KeyboardError.selectFailed(id, status) }
+    }
+
+    /// Раскладка, на которую надо переключиться: с русской на латинскую и наоборот.
+    static func opposite(of layout: Layout) throws -> Layout {
+        let all = layouts()
+        let target = layout.isRussian
+            ? all.first { !$0.isRussian }
+            : all.first { $0.isRussian }
+        guard let target else {
+            throw KeyboardError.layoutNotFound(layout.isRussian ? "латинская" : "русская")
+        }
+        return target
+    }
+
+    /// Переключить ABC ⇄ Русская. Возвращает новую раскладку.
+    @discardableResult
+    static func toggle() throws -> Layout {
+        let target = try opposite(of: current())
+        try select(id: target.id)
+        return target
+    }
+
+    // MARK: - Внутреннее
+
+    /// Включённые раскладки клавиатуры, которые можно выбрать.
+    private static func sources() -> [TISInputSource] {
+        let filter: [CFString: Any] = [
+            kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource as Any,
+            kTISPropertyInputSourceIsSelectCapable: true,
+        ]
+        guard let list = TISCreateInputSourceList(filter as CFDictionary, false)?.takeRetainedValue() else {
+            return []
+        }
+        return (list as NSArray).map { $0 as! TISInputSource }
+    }
+
+    private static func layout(from source: TISInputSource) -> Layout {
+        Layout(
+            id: string(of: source, kTISPropertyInputSourceID) ?? "?",
+            name: string(of: source, kTISPropertyLocalizedName) ?? "?",
+            languages: (property(of: source, kTISPropertyInputSourceLanguages) as? [String]) ?? []
+        )
+    }
+
+    private static func string(of source: TISInputSource, _ key: CFString) -> String? {
+        property(of: source, key) as? String
+    }
+
+    private static func property(of source: TISInputSource, _ key: CFString) -> AnyObject? {
+        guard let pointer = TISGetInputSourceProperty(source, key) else { return nil }
+        return Unmanaged<AnyObject>.fromOpaque(pointer).takeUnretainedValue()
+    }
+}
