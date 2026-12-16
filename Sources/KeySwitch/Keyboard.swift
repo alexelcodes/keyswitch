@@ -69,7 +69,7 @@ enum Keyboard {
     /// Текст, который напечатают эти клавиши в указанной раскладке.
     /// Например, клавиши `ghbdtn` в русской раскладке дадут «привет».
     static func text(for keys: [Key], in layout: Layout) throws -> String {
-        guard let source = sources().first(where: { string(of: $0, kTISPropertyInputSourceID) == layout.id }),
+        guard let source = cachedSource(id: layout.id),
               let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
         else {
             throw KeyboardError.layoutNotFound(layout.id)
@@ -110,6 +110,16 @@ enum Keyboard {
     // MARK: - Внутреннее
 
     /// Включённые раскладки клавиатуры, которые можно выбрать.
+    /// Раскладки ищем один раз: перевод клавиш вызывается на каждом нажатии.
+    nonisolated(unsafe) private static var sourceCache: [String: TISInputSource] = [:]
+
+    private static func cachedSource(id: String) -> TISInputSource? {
+        if let source = sourceCache[id] { return source }
+        let source = sources().first { string(of: $0, kTISPropertyInputSourceID) == id }
+        sourceCache[id] = source
+        return source
+    }
+
     private static func sources() -> [TISInputSource] {
         let filter: [CFString: Any] = [
             kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource as Any,

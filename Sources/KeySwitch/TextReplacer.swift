@@ -44,7 +44,8 @@ enum TextReplacer {
 
     /// Заменить `count` символов перед курсором на `text`.
     /// `expected` — то, что сейчас должно стоять перед курсором (набранное пользователем).
-    static func replaceBeforeCaret(count: Int, expected: String, with text: String) throws {
+    static func replaceBeforeCaret(count: Int, expected: String, with newText: String) throws {
+        var text = newText
         // Спрашиваем активное поле у приложения на переднем плане:
         // общесистемный запрос часто отвечает «нет значения».
         guard let front = NSWorkspace.shared.frontmostApplication else { throw Failure.noCaret }
@@ -81,7 +82,11 @@ enum TextReplacer {
         let before = string(of: field, in: wordRange)
         log("перед курсором: «\(before ?? "не удалось прочитать")», ожидал: «\(expected)»")
         if let before, before != expected {
-            throw Failure.textMismatch
+            // Приложение могло само поменять регистр (Заметки делают первую букву заглавной).
+            // Это то же слово: переносим регистр из поля на новый текст. Другие буквы — не трогаем.
+            guard before.lowercased() == expected.lowercased() else { throw Failure.textMismatch }
+            text = matchCase(text, screen: before, typed: expected)
+            log("регистр в поле изменён приложением — новый текст: «\(text)»")
         }
 
         // 2. Выделяем слово и ждём, пока приложение действительно его выделит.
@@ -112,6 +117,18 @@ enum TextReplacer {
             if setError != .success { throw Failure.ax("замена текста", setError) }
             throw Failure.notApplied
         }
+    }
+
+    /// Перенести на `text` изменения регистра, которые приложение сделало в набранном:
+    /// если в поле буква стала заглавной («привет» → «Привет»), делаем заглавной и букву на её месте.
+    static func matchCase(_ text: String, screen: String, typed: String) -> String {
+        let screen = Array(screen), typed = Array(typed), chars = Array(text)
+        guard screen.count == typed.count, chars.count == typed.count else { return text }
+        return String(chars.indices.map { i -> String in
+            if screen[i].isUppercase, !typed[i].isUppercase { return chars[i].uppercased() }
+            if screen[i].isLowercase, typed[i].isUppercase { return chars[i].lowercased() }
+            return String(chars[i])
+        }.joined())
     }
 
     /// Вернуть курсор на исходное место без выделения. Если не вышло — ошибка:

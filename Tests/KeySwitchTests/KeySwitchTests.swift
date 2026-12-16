@@ -50,3 +50,10 @@ private func layout(_ russian: Bool) throws -> Layout {
     #expect(buffer.isEmpty)
     #expect(buffer.keys.isEmpty)
 }
+
+@Test func caseChangedByAppIsCarriedOver() {
+    // Заметки сделали «привет» → «Привет»: новое слово тоже с заглавной.
+    #expect(TextReplacer.matchCase("ghbdtn", screen: "Привет", typed: "привет") == "Ghbdtn")
+    #expect(TextReplacer.matchCase("ghbdtn ", screen: "Привет ", typed: "привет ") == "Ghbdtn ")
+    #expect(TextReplacer.matchCase("hello", screen: "руддщ", typed: "руддщ") == "hello")
+}
