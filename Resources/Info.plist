@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.alexelcodes.keyswitch</string>
+    <key>CFBundleName</key>
+    <string>KeySwitch</string>
+    <key>CFBundleDisplayName</key>
+    <string>KeySwitch</string>
+    <key>CFBundleExecutable</key>
+    <string>KeySwitch</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Alex</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <!-- Только значок в строке меню: без окна и без значка в Dock. -->
+    <key>LSUIElement</key>
+    <true/>
+</dict>
+</plist>

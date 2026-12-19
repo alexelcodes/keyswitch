@@ -64,7 +64,20 @@ final class Switcher {
         case failed
     }
 
+    /// Автоисправление включено (выключается из меню). Левый ⌥ работает в любом случае.
+    var autoCorrectEnabled = true
+
+    /// Запуск из Терминала: работает, пока не нажмут Ctrl+C.
     func run() throws -> Never {
+        try start()
+        print("Доступ AX (управление приложениями): \(TextReplacer.isTrusted ? "есть" : "нет")")
+        print("KeySwitch работает. Автоисправление включено, левый ⌥ — исправить или отменить. Остановить: Ctrl+C.")
+        CFRunLoopRun()
+        exit(0)
+    }
+
+    /// Подписаться на нажатия и уведомления. Работает, пока крутится главный цикл приложения.
+    func start() throws {
         try EventTap.requirePermissions(post: true)
 
         // Переключились в другое приложение — слово больше не актуально.
@@ -92,9 +105,7 @@ final class Switcher {
             MainActor.assumeIsolated { self?.layoutChanged() }
         }
 
-        print("Доступ AX (управление приложениями): \(TextReplacer.isTrusted ? "есть" : "нет")")
-        print("KeySwitch работает. Автоисправление включено, левый ⌥ — исправить или отменить. Остановить: Ctrl+C.")
-        try EventTap.run(types: [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [self] type, event in
+        try EventTap.start(types: [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [self] type, event in
             handle(type, event)
         }
     }
@@ -192,7 +203,7 @@ final class Switcher {
 
     /// Во время набора: исправляем, как только ясно, что слово начато не в той раскладке.
     private func checkMidWord() {
-        guard !manualOverride, !wordLocked,
+        guard autoCorrectEnabled, !manualOverride, !wordLocked,
               let (current, target) = layouts(),
               let parts = split(buffer.word, in: current), parts.tail.isEmpty,
               !hasDigits(buffer.word, current)
@@ -211,7 +222,7 @@ final class Switcher {
 
     /// После пробела: окончательное решение по слову.
     private func checkWordEnd() {
-        guard !wordLocked else { return }
+        guard autoCorrectEnabled, !wordLocked else { return }
         if manualOverride {
             manualOverride = false
             previousShort = nil

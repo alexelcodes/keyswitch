@@ -58,6 +58,14 @@ enum EventTap {
     /// Слушать события указанных типов. Не возвращается, пока программу не остановят (Ctrl+C).
     @MainActor
     static func run(types: [CGEventType], handler: @escaping @MainActor (CGEventType, CGEvent) -> Void) throws -> Never {
+        try start(types: types, handler: handler)
+        CFRunLoopRun()
+        exit(0)
+    }
+
+    /// Подписаться на события; обрабатываются, пока работает главный цикл (CFRunLoop или NSApplication).
+    @MainActor
+    static func start(types: [CGEventType], handler: @escaping @MainActor (CGEventType, CGEvent) -> Void) throws {
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
@@ -75,8 +83,6 @@ enum EventTap {
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
-        CFRunLoopRun()
-        exit(0)
     }
 }
 

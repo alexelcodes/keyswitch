@@ -4,7 +4,14 @@ import Foundation
 struct KeySwitch {
     @MainActor
     static func main() {
-        let command = CommandLine.arguments.dropFirst().first ?? "show"
+        let arguments = CommandLine.arguments.dropFirst()
+
+        // Запуск как приложения: двойной щелчок по KeySwitch.app или команда `app`.
+        if arguments.first == "app" || (arguments.isEmpty && Bundle.main.bundlePath.hasSuffix(".app")) {
+            MenuBarApp.run()
+        }
+
+        let command = arguments.first ?? "show"
 
         do {
             switch command {
@@ -41,6 +48,7 @@ struct KeySwitch {
                   run     — рабочий режим: левый ⌥ перепечатывает слово в другой раскладке
                             (нужны «Мониторинг ввода» и «Обход защиты системы и приложений»)
                   run --debug — то же, но с подробностями замены (показывает текст перед курсором)
+                  app     — запустить со значком в строке меню (так же запускается KeySwitch.app)
                 """)
             }
         } catch {
