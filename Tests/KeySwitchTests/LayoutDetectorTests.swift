@@ -1,7 +1,7 @@
 import Testing
 @testable import KeySwitch
 
-/// Маленький словарь для тестов: результат не зависит от словарей системы.
+/// A small dictionary for tests: results don't depend on the system dictionaries.
 @MainActor
 private struct FakeLexicon: Lexicon {
     let words: [Language: Set<String>] = [
@@ -21,7 +21,7 @@ private struct FakeLexicon: Lexicon {
 @MainActor
 private let detector = LayoutDetector(lexicon: FakeLexicon())
 
-// MARK: - Во время набора
+// MARK: - While typing
 
 @Test @MainActor func midWordSwitchesWhenOnlyOtherLayoutFits() {
     let verdict = detector.midWord(typed: "ghb", in: .english, other: "при", in: .russian)
@@ -29,7 +29,7 @@ private let detector = LayoutDetector(lexicon: FakeLexicon())
 }
 
 @Test @MainActor func midWordWaitsWhenBothFit() {
-    // «руд…» и «hel…» — оба бывают началом слова.
+    // "руд…" and "hel…" can both start a word.
     let verdict = detector.midWord(typed: "руд", in: .russian, other: "hel", in: .english)
     #expect(verdict.decision == .wait)
 }
@@ -39,13 +39,13 @@ private let detector = LayoutDetector(lexicon: FakeLexicon())
 }
 
 @Test @MainActor func midWordTreatsPunctuationAsNotAWord() {
-    // «обычно» в английской раскладке: «j,s» — со знаком препинания внутри.
+    // "обычно" in the English layout: "j,s" — with punctuation inside.
     let verdict = detector.midWord(typed: "j,s", in: .english, other: "обы", in: .russian)
     #expect(verdict.decision == .switchLayout)
 }
 
 @Test @MainActor func continuationOfUndoneWordIsIgnored() {
-    // Отменили исправление на «ghb» — продолжение «ghbd…» тоже не трогаем.
+    // The correction was undone at "ghb" — the continuation "ghbd…" is left alone too.
     #expect(detector.midWord(typed: "ghbd", in: .english, other: "прив", in: .russian, ignored: ["ghb"]).decision == .keep)
     #expect(detector.wordEnd(typed: "ghbdtn", in: .english, other: "привет", in: .russian, ignored: ["ghb"]).decision == .keep)
 }
@@ -55,7 +55,7 @@ private let detector = LayoutDetector(lexicon: FakeLexicon())
     #expect(verdict.decision == .keep)
 }
 
-// MARK: - Конец слова
+// MARK: - Word end
 
 @Test @MainActor func wordEndSwitchesToOtherLanguageWord() {
     let verdict = detector.wordEnd(typed: "руддщ", in: .russian, other: "hello", in: .english)
@@ -83,7 +83,7 @@ private let detector = LayoutDetector(lexicon: FakeLexicon())
     #expect(detector.wordEnd(typed: "Ghbdtn", in: .english, other: "Привет", in: .russian).decision == .switchLayout)
 }
 
-// MARK: - Короткие слова
+// MARK: - Short words
 
 @Test @MainActor func shortPrepositionIsSwitched() {
     #expect(detector.wordEnd(typed: "d", in: .english, other: "в", in: .russian).decision == .switchLayout)
@@ -101,12 +101,12 @@ private let detector = LayoutDetector(lexicon: FakeLexicon())
 }
 
 @Test @MainActor func shortWordListsDoNotOverlapAfterLayoutSwitch() throws {
-    // Если бы русское короткое слово, набранное в английской раскладке, тоже было
-    // английским коротким словом, программа не смогла бы решить, что имелось в виду.
+    // If a Russian short word typed in the English layout were also
+    // an English short word, the program couldn't tell which one was meant.
     let russian = try #require(Keyboard.layouts().first { $0.isRussian })
     let latin = try #require(Keyboard.layouts().first { !$0.isRussian })
 
-    // Таблица «символ → клавиша» для каждой раскладки.
+    // A "character → key" table for each layout.
     func keyMap(_ layout: Layout) throws -> [Character: Key] {
         var map: [Character: Key] = [:]
         for code in UInt16(0)..<UInt16(51) {
@@ -120,25 +120,25 @@ private let detector = LayoutDetector(lexicon: FakeLexicon())
     for word in ShortWords.russian {
         let keys = try #require(word.map { russianKeys[$0] } as [Key?]).compactMap { $0 }
         let typedInLatin = try Keyboard.text(for: keys, in: latin)
-        #expect(!ShortWords.english.contains(typedInLatin), "«\(word)» в ABC даёт английское «\(typedInLatin)»")
+        #expect(!ShortWords.english.contains(typedInLatin), "\"\(word)\" in ABC gives the English \"\(typedInLatin)\"")
     }
     for word in ShortWords.english {
         let keys = word.compactMap { latinKeys[$0] }
         let typedInRussian = try Keyboard.text(for: keys, in: russian)
-        #expect(!ShortWords.russian.contains(typedInRussian), "«\(word)» в русской даёт «\(typedInRussian)»")
+        #expect(!ShortWords.russian.contains(typedInRussian), "\"\(word)\" in Russian gives \"\(typedInRussian)\"")
     }
 }
 
-// MARK: - Знаки в конце слова
+// MARK: - Trailing symbols
 
 @Test @MainActor func knownWordsIncludeShortAndDictionary() {
-    #expect(detector.isKnown("муж", in: .russian))      // «ve;» в ABC — это «муж»
-    #expect(!detector.isKnown("приветб", in: .russian)) // «ghbdtn,» — запятая, а не «б»
+    #expect(detector.isKnown("муж", in: .russian))      // "ve;" in ABC is "муж"
+    #expect(!detector.isKnown("приветб", in: .russian)) // "ghbdtn," — a comma, not "б"
     #expect(detector.isKnown("в", in: .russian))
     #expect(!detector.isKnown("ve;", in: .english))
 }
 
-// MARK: - Настоящий словарь macOS
+// MARK: - Real macOS dictionary
 
 @Test @MainActor func realDictionaryDetectsWrongLayout() {
     let real = LayoutDetector(lexicon: SpellLexicon())

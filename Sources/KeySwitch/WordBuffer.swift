@@ -1,5 +1,5 @@
-/// Одно нажатие клавиши: физическая клавиша и регистр.
-/// Код клавиши не зависит от раскладки: у `g` и `п` он один и тот же (5).
+/// One keystroke: the physical key and its case.
+/// The key code doesn't depend on the layout: `g` and `п` share the same code (5).
 struct Key: Sendable, Equatable {
     let code: UInt16
     var shift = false
@@ -14,29 +14,29 @@ enum KeyCode {
     static let leftOption: UInt16 = 58
 }
 
-/// Последнее набранное слово (и пробелы сразу после него) в виде кодов клавиш.
-/// Живёт только в памяти и сбрасывается при любом «уходе» из слова.
+/// The last typed word (and the spaces right after it) as key codes.
+/// Lives only in memory and is reset whenever the user leaves the word.
 struct WordBuffer: Sendable {
     private(set) var word: [Key] = []
     private(set) var trailingSpaces = 0
 
-    /// Всё, что можно перепечатать: слово и пробелы после него.
+    /// Everything that can be retyped: the word and the spaces after it.
     var keys: [Key] { word + Array(repeating: .space, count: trailingSpaces) }
     var isEmpty: Bool { word.isEmpty }
 
-    /// Напечатан символ слова (буква, цифра, знак).
+    /// A word character was typed (letter, digit, symbol).
     mutating func type(_ key: Key) {
-        if trailingSpaces > 0 { reset() } // после пробела началось новое слово
+        if trailingSpaces > 0 { reset() } // a new word started after a space
         word.append(key)
     }
 
-    /// Напечатан пробел.
+    /// A space was typed.
     mutating func space() {
         guard !word.isEmpty else { return }
         trailingSpaces += 1
     }
 
-    /// Нажат Delete.
+    /// Delete was pressed.
     mutating func backspace() {
         if trailingSpaces > 0 {
             trailingSpaces -= 1

@@ -1,103 +1,103 @@
-/// Язык раскладки.
+/// Layout language.
 enum Language: Sendable {
     case english, russian
 
-    /// Код языка для проверки орфографии macOS.
+    /// Language code for macOS spell checking.
     var code: String { self == .english ? "en" : "ru" }
 
     init(_ layout: Layout) { self = layout.isRussian ? .russian : .english }
 }
 
-/// Словарь: есть ли такое слово и бывают ли слова с таким началом.
+/// Dictionary: whether a word exists and whether words start with a given prefix.
 @MainActor
 protocol Lexicon {
     func isWord(_ word: String, in language: Language) -> Bool
     func hasWords(startingWith prefix: String, in language: Language) -> Bool
 }
 
-/// Решает, набрано ли слово не в той раскладке. Только логика, без клавиатуры и экрана,
-/// поэтому всё проверяется тестами.
+/// Decides whether a word was typed in the wrong layout. Pure logic, no keyboard or screen,
+/// so everything is covered by tests.
 @MainActor
 struct LayoutDetector {
     enum Decision: Equatable {
-        /// Оставить как есть.
+        /// Leave as is.
         case keep
-        /// Пока непонятно — ждать следующих букв.
+        /// Not clear yet — wait for more letters.
         case wait
-        /// Слово набрано не в той раскладке — исправить.
+        /// The word was typed in the wrong layout — fix it.
         case switchLayout
-        /// Короткое слово, неизвестное в обеих раскладках: решит следующее слово.
+        /// A short word unknown in both layouts: the next word decides.
         case undecidedShort
     }
 
     struct Verdict: Equatable {
         let decision: Decision
-        /// Причина — для режима отладки.
+        /// Reason — for debug mode.
         let reason: String
     }
 
-    /// Во время набора решаем не раньше этой длины.
+    /// While typing, decide no earlier than this length.
     static let minMidWordLength = 3
 
     let lexicon: any Lexicon
 
-    /// Решение во время набора: `typed` — набранное начало слова в текущей раскладке,
-    /// `other` — те же клавиши в другой раскладке.
+    /// Decision while typing: `typed` is the typed start of the word in the current layout,
+    /// `other` is the same keys in the other layout.
     func midWord(typed: String, in typedLanguage: Language, other: String, in otherLanguage: Language,
                  ignored: Set<String> = []) -> Verdict {
         let typed = typed.lowercased(), other = other.lowercased()
-        guard typed.count >= Self.minMidWordLength else { return Verdict(decision: .wait, reason: "мало букв") }
-        if typed.hasDigits || other.hasDigits { return Verdict(decision: .keep, reason: "есть цифры") }
-        // Отменённое слово (или его начало): «ghb» отменили — «ghbd…» тоже не трогаем.
+        guard typed.count >= Self.minMidWordLength else { return Verdict(decision: .wait, reason: "too few letters") }
+        if typed.hasDigits || other.hasDigits { return Verdict(decision: .keep, reason: "has digits") }
+        // An undone word (or its start): "ghb" was undone — "ghbd…" is left alone too.
         if ignored.contains(where: { typed.hasPrefix($0) || $0.hasPrefix(typed) }) {
-            return Verdict(decision: .keep, reason: "похоже на слово из исключений")
+            return Verdict(decision: .keep, reason: "looks like an ignored word")
         }
         if canStart(typed, typedLanguage) {
-            return Verdict(decision: .wait, reason: "«\(typed)» бывает началом слова (\(typedLanguage.code))")
+            return Verdict(decision: .wait, reason: "\"\(typed)\" can start a word (\(typedLanguage.code))")
         }
         if canStart(other, otherLanguage) {
-            return Verdict(decision: .switchLayout, reason: "«\(typed)» не бывает началом слова, «\(other)» бывает (\(otherLanguage.code))")
+            return Verdict(decision: .switchLayout, reason: "\"\(typed)\" can't start a word, \"\(other)\" can (\(otherLanguage.code))")
         }
-        return Verdict(decision: .wait, reason: "ни «\(typed)», ни «\(other)» не похожи на начало слова")
+        return Verdict(decision: .wait, reason: "neither \"\(typed)\" nor \"\(other)\" looks like the start of a word")
     }
 
-    /// Решение в конце слова (после пробела).
+    /// Decision at the end of a word (after a space).
     func wordEnd(typed: String, in typedLanguage: Language, other: String, in otherLanguage: Language,
                  ignored: Set<String> = []) -> Verdict {
         let typed = typed.lowercased(), other = other.lowercased()
-        if typed.isEmpty { return Verdict(decision: .keep, reason: "пусто") }
-        if typed.hasDigits || other.hasDigits { return Verdict(decision: .keep, reason: "есть цифры") }
+        if typed.isEmpty { return Verdict(decision: .keep, reason: "empty") }
+        if typed.hasDigits || other.hasDigits { return Verdict(decision: .keep, reason: "has digits") }
 
-        // Короткие слова — по спискам: словарь для 1–2 букв ненадёжен.
+        // Short words — by lists: the dictionary is unreliable for 1–2 letters.
         if typed.count <= ShortWords.maxLength {
             if ShortWords.contains(typed, typedLanguage) {
-                return Verdict(decision: .keep, reason: "«\(typed)» — короткое слово (\(typedLanguage.code))")
+                return Verdict(decision: .keep, reason: "\"\(typed)\" is a short word (\(typedLanguage.code))")
             }
             if ShortWords.contains(other, otherLanguage) {
-                return Verdict(decision: .switchLayout, reason: "«\(other)» — короткое слово (\(otherLanguage.code))")
+                return Verdict(decision: .switchLayout, reason: "\"\(other)\" is a short word (\(otherLanguage.code))")
             }
-            return Verdict(decision: .undecidedShort, reason: "короткое «\(typed)» неизвестно — решит следующее слово")
+            return Verdict(decision: .undecidedShort, reason: "short \"\(typed)\" is unknown — the next word decides")
         }
 
         if ignored.contains(where: { typed.hasPrefix($0) }) {
-            return Verdict(decision: .keep, reason: "в исключениях")
+            return Verdict(decision: .keep, reason: "ignored")
         }
         if isWord(typed, typedLanguage) {
-            return Verdict(decision: .keep, reason: "«\(typed)» — слово (\(typedLanguage.code))")
+            return Verdict(decision: .keep, reason: "\"\(typed)\" is a word (\(typedLanguage.code))")
         }
         if isWord(other, otherLanguage) {
-            return Verdict(decision: .switchLayout, reason: "«\(typed)» — не слово, «\(other)» — слово (\(otherLanguage.code))")
+            return Verdict(decision: .switchLayout, reason: "\"\(typed)\" is not a word, \"\(other)\" is (\(otherLanguage.code))")
         }
-        return Verdict(decision: .keep, reason: "ни «\(typed)», ни «\(other)» не слова")
+        return Verdict(decision: .keep, reason: "neither \"\(typed)\" nor \"\(other)\" is a word")
     }
 
-    /// Известное слово: короткое из списка или слово из словаря.
+    /// A known word: a short one from the list or a dictionary word.
     func isKnown(_ text: String, in language: Language) -> Bool {
         let text = text.lowercased()
         return text.count <= ShortWords.maxLength ? ShortWords.contains(text, language) : isWord(text, language)
     }
 
-    /// Подходит ли короткое слово в этом языке (для исправления вместе со следующим словом).
+    /// Whether a short word fits this language (for correcting together with the next word).
     func isShortWord(_ text: String, in language: Language) -> Bool {
         ShortWords.contains(text.lowercased(), language)
     }
@@ -111,8 +111,8 @@ struct LayoutDetector {
     }
 }
 
-/// Частые короткие слова (1–2 буквы). Ни одно не превращается в слово из другого списка
-/// при смене раскладки, поэтому списки не спорят друг с другом.
+/// Common short words (1–2 letters). None of them turns into a word from the other list
+/// when the layout is switched, so the lists never conflict.
 enum ShortWords {
     static let maxLength = 2
 
@@ -138,7 +138,7 @@ enum ShortWords {
 extension String {
     var hasDigits: Bool { contains { $0.isNumber } }
 
-    /// Похоже на слово: только буквы, апостроф и дефис (без «;», «[», «,» и т. п.).
+    /// Looks like a word: only letters, apostrophe and hyphen (no ";", "[", ",", etc.).
     var isWordLike: Bool {
         !isEmpty && allSatisfy { $0.isLetter || $0 == "'" || $0 == "-" }
     }

@@ -2,34 +2,34 @@ import AppKit
 import Carbon.HIToolbox
 import CoreGraphics
 
-/// Рабочий режим.
+/// Main working mode.
 ///
-/// Автоматически: следит за набираемым словом и, если оно набрано не в той раскладке,
-/// исправляет его и переключает раскладку — во время набора (с 3-й буквы) или после пробела.
+/// Automatic: watches the word being typed and, if it is typed in the wrong layout,
+/// fixes it and switches the layout — while typing (from the 3rd letter) or after a space.
 ///
-/// Вручную, левым ⌥:
-/// - после автоисправления — отменить его; это слово больше не трогается;
-/// - иначе — перепечатать текущее слово в другой раскладке;
-/// - если слова нет — просто переключить раскладку (и не трогать следующее слово).
+/// Manual, with Left Option:
+/// - right after an auto-correction — undo it; this word is not touched again;
+/// - otherwise — retype the current word in the other layout;
+/// - if there is no word — just switch the layout (and leave the next word alone).
 ///
-/// Если пользователь сам переключил раскладку (🌐, ⌃Пробел), следующее слово не исправляется.
+/// If the user switches the layout themselves (🌐, ⌃Space), the next word is not corrected.
 @MainActor
 final class Switcher {
-    /// Сколько можно держать ⌥, чтобы это считалось нажатием, а не удержанием.
+    /// How long Option can be held and still count as a tap rather than a hold.
     private static let tapLimit: TimeInterval = 0.5
-    /// Пауза перед автоисправлением, чтобы приложение успело принять нажатие.
+    /// Delay before an auto-correction, so the app has time to accept the keystroke.
     private static let autoDelay: TimeInterval = 0.03
-    /// Смена раскладки в течение этого времени после нашей считается нашей.
+    /// A layout change within this time after ours is treated as ours.
     private static let ownSwitchWindow: TimeInterval = 0.5
 
-    /// Последнее изменение слова — чтобы следующий ⌥ точно вернул предыдущий вариант.
+    /// The last change to the word — so the next Option tap restores the previous version exactly.
     private struct Change {
         let before: String
         let after: String
         let from: Layout
-        /// Клавиши слова в момент изменения: если пользователь печатал дальше, запись устарела.
+        /// The word's keys at the moment of the change: if the user kept typing, the record is stale.
         let keys: [Key]
-        /// Изменение сделано автоматически (его отмену запоминаем).
+        /// The change was automatic (its undo is remembered).
         let isAuto: Bool
     }
 
@@ -40,67 +40,67 @@ final class Switcher {
     private var optionCancelled = false
     private var optionDownAt: TimeInterval = 0
 
-    /// Пользователь сам переключил раскладку — не трогать слово до ближайшего пробела.
+    /// The user switched the layout themselves — leave the word alone until the next space.
     private var manualOverride = false
-    /// С этим словом всё решено (исправлено или отменено) — больше его не трогать.
+    /// This word is settled (corrected or undone) — don't touch it again.
     private var wordLocked = false
-    /// Это слово было исправлено автоматически (для запоминания отмен).
+    /// This word was auto-corrected (used to remember undos).
     private var autoCorrectedWord = false
     private var lastChange: Change?
-    /// Короткое нераспознанное слово прямо перед текущим (через один пробел).
+    /// A short unrecognized word right before the current one (one space apart).
     private var previousShort: [Key]?
-    /// Слова, исправление которых пользователь отменил, — до конца работы программы.
+    /// Words whose correction the user undid — kept until the app quits.
     private var ignored: Set<String> = []
     private var ownSwitchUntil: TimeInterval = 0
-    /// Приложения, где замена через AX не срабатывает (например, Claude), — там сразу нажатиями.
+    /// Apps where AX replacement doesn't work (e.g. Claude) — use keystrokes there right away.
     private var keystrokeApps: Set<String> = []
-    /// Приложения, о запрете которых уже сообщили.
+    /// Apps already reported as not allowed.
     private var deniedApps: Set<String> = []
 
     private enum ReplaceResult {
-        /// Заменено и проверено через AX.
+        /// Replaced and verified via AX.
         case done
-        /// Отправлены нажатия; результат проверим позже (приложение может обновлять AX с задержкой).
+        /// Keystrokes sent; the result can't be verified right away (the app may update AX late).
         case sent
         case failed
     }
 
-    /// Автоисправление включено (выключается из меню). Левый ⌥ работает в любом случае.
+    /// Auto-correction is on (can be turned off in the menu). Left Option works either way.
     var autoCorrectEnabled = true
 
-    /// Приложения без автоисправления (терминалы, редакторы кода). Левый ⌥ в них работает.
-    var excludedApps: Set<String> = Set(AppExclusions.defaultExcluded)
+    /// Apps without auto-correction (terminals, code editors). Left Option works there.
+    var excludedApps: Set<String> = []
 
-    /// Запуск из Терминала: работает, пока не нажмут Ctrl+C.
+    /// Run from Terminal: works until Ctrl+C.
     func run() throws -> Never {
         try start()
-        print("Доступ AX (управление приложениями): \(TextReplacer.isTrusted ? "есть" : "нет")")
-        print("KeySwitch работает. Автоисправление включено, левый ⌥ — исправить или отменить. Остановить: Ctrl+C.")
+        print("AX access (controlling apps): \(TextReplacer.isTrusted ? "yes" : "no")")
+        print("KeySwitch is running. Auto-correction is on, Left Option fixes or undoes. Stop: Ctrl+C.")
         CFRunLoopRun()
         exit(0)
     }
 
-    /// Подписаться на нажатия и уведомления. Работает, пока крутится главный цикл приложения.
+    /// Subscribe to keystrokes and notifications. Works while the app's main loop runs.
     func start() throws {
         try EventTap.requirePermissions(post: true)
 
-        // Переключились в другое приложение — слово больше не актуально.
+        // Switched to another app — the word is no longer relevant.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
         ) { [weak self] notification in
-            // Заранее включаем приложению поддержку AX, чтобы первая замена сработала сразу.
+            // Enable AX support for the app in advance so the first replacement works right away.
             let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             if let pid = app?.processIdentifier { TextReplacer.enableAccessibility(pid: pid) }
             MainActor.assumeIsolated { self?.resetWord() }
         }
-        // То же для приложения, которое активно в момент запуска.
+        // Same for the app that is active at launch.
         if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
             TextReplacer.enableAccessibility(pid: pid)
         }
 
-        // Раскладку сменили не мы — значит, пользователь сам (🌐, ⌃Пробел, меню).
+        // The layout was changed by someone else — so by the user (🌐, ⌃Space, menu).
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("AppleSelectedInputSourcesChangedNotification"),
             object: nil,
@@ -114,29 +114,29 @@ final class Switcher {
         }
     }
 
-    // MARK: - Исключения
+    // MARK: - Exclusions
 
     private var frontAppID: String? {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier
     }
 
-    /// Совсем не смотреть на нажатия: ввод пароля, менеджер паролей
-    /// или приложение, в котором macOS всё равно не даёт менять текст.
+    /// Ignore keystrokes completely: password input, a password manager,
+    /// or an app where macOS doesn't allow changing text anyway.
     private func ignoresInput() -> Bool {
-        // Защищённый ввод: поле пароля, sudo в Терминале и т. п.
+        // Secure input: a password field, sudo in Terminal, etc.
         if IsSecureEventInputEnabled() { return true }
         guard let id = frontAppID else { return false }
         return AppExclusions.passwordManagers.contains(id) || deniedApps.contains(id)
     }
 
-    /// Автоисправление включено и текущее приложение не в исключениях.
+    /// Auto-correction is on and the current app is not excluded.
     private var autoCorrectsHere: Bool {
         guard autoCorrectEnabled else { return false }
         guard let id = frontAppID else { return true }
         return !excludedApps.contains(id)
     }
 
-    // MARK: - События
+    // MARK: - Events
 
     private func handle(_ type: CGEventType, _ event: CGEvent) {
         if type == .keyDown || type == .flagsChanged, ignoresInput() {
@@ -148,33 +148,33 @@ final class Switcher {
         case .keyDown: keyDown(event)
         case .flagsChanged: flagsChanged(event)
         default:
-            // Щелчок мыши: курсор мог переместиться, слово больше не актуально.
+            // Mouse click: the caret may have moved, the word is no longer relevant.
             optionCancelled = true
             resetWord()
         }
     }
 
     private func keyDown(_ event: CGEvent) {
-        if optionDown { optionCancelled = true } // ⌥ используется в сочетании
+        if optionDown { optionCancelled = true } // Option is used in a combination
 
         let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
         if flags.contains(.maskCommand) || flags.contains(.maskControl) || flags.contains(.maskAlternate) {
-            resetWord() // сочетания клавиш: ⌘C, ⌥←, ⌃A и т. п.
+            resetWord() // shortcuts: ⌘C, ⌥←, ⌃A, etc.
             return
         }
 
         switch code {
         case KeyCode.delete:
             buffer.backspace()
-            lastChange = nil // слово правят руками — точная отмена уже невозможна
+            lastChange = nil // the word is being edited by hand — an exact undo is no longer possible
             if buffer.isEmpty { resetWord() }
         case KeyCode.space:
             buffer.space()
             if buffer.trailingSpaces == 1 { checkWordEnd() }
         default:
             guard event.typedText.isPrintable else {
-                resetWord() // Return, Tab, Esc, стрелки и т. п.
+                resetWord() // Return, Tab, Esc, arrows, etc.
                 return
             }
             if buffer.trailingSpaces > 0 { startNewWord() }
@@ -186,20 +186,20 @@ final class Switcher {
     private func flagsChanged(_ event: CGEvent) {
         let code = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         guard code == KeyCode.leftOption else {
-            if optionDown { optionCancelled = true } // вместе с ⌥ нажат другой модификатор
+            if optionDown { optionCancelled = true } // another modifier pressed together with Option
             return
         }
 
         let now = ProcessInfo.processInfo.systemUptime
         if event.flags.contains(.maskAlternate) {
-            // Левый ⌥ нажат. Если уже зажаты ⌘, ⌃ или ⇧ — это сочетание, а не наша клавиша.
+            // Left Option pressed. If ⌘, ⌃ or ⇧ is already held, it's a shortcut, not our key.
             optionDown = true
             optionDownAt = now
             optionCancelled = !event.flags.intersection([.maskCommand, .maskControl, .maskShift]).isEmpty
         } else {
-            // Левый ⌥ отпущен.
+            // Left Option released.
             if optionDown, !optionCancelled, now - optionDownAt < Self.tapLimit {
-                // Даём событию отпускания ⌥ дойти до приложения, потом печатаем.
+                // Let the Option release reach the app first, then type.
                 DispatchQueue.main.async { self.optionTapped() }
             }
             optionDown = false
@@ -209,13 +209,13 @@ final class Switcher {
     private func layoutChanged() {
         guard ProcessInfo.processInfo.systemUptime > ownSwitchUntil else { return }
         manualOverride = true
-        debug("раскладку переключили вручную — следующее слово не трогаю")
+        debug("layout switched manually — leaving the next word alone")
     }
 
-    // MARK: - Слово
+    // MARK: - Word
 
     private func startNewWord() {
-        // Короткое слово помним, только если между ним и новым словом ровно один пробел.
+        // Remember a short word only if there is exactly one space between it and the new word.
         if buffer.trailingSpaces != 1 { previousShort = nil }
         wordLocked = false
         autoCorrectedWord = false
@@ -230,9 +230,9 @@ final class Switcher {
         lastChange = nil
     }
 
-    // MARK: - Автоисправление
+    // MARK: - Auto-correction
 
-    /// Во время набора: исправляем, как только ясно, что слово начато не в той раскладке.
+    /// While typing: correct as soon as it's clear the word was started in the wrong layout.
     private func checkMidWord() {
         guard autoCorrectsHere, !manualOverride, !wordLocked,
               let (current, target) = layouts(),
@@ -245,28 +245,28 @@ final class Switcher {
             other: text(parts.core, target), in: Language(target),
             ignored: ignored
         )
-        debug("во время набора: \(verdict.reason)")
+        debug("mid-word: \(verdict.reason)")
         if verdict.decision == .switchLayout {
             autoCorrect(buffer.word, from: current, to: target)
         }
     }
 
-    /// После пробела: окончательное решение по слову.
+    /// After a space: the final decision on the word.
     private func checkWordEnd() {
         guard autoCorrectsHere, !wordLocked else { return }
         if manualOverride {
             manualOverride = false
             previousShort = nil
-            debug("слово после ручного переключения — не трогаю")
+            debug("word after a manual switch — leaving it alone")
             return
         }
         guard let (current, target) = layouts(),
               let parts = split(buffer.word, in: current)
         else { return }
-        // Слова с цифрами (abc123, v2, 3D) не трогаем.
+        // Words with digits (abc123, v2, 3D) are left alone.
         if hasDigits(buffer.word, current) {
             previousShort = nil
-            debug("конец слова: есть цифры — не трогаю")
+            debug("word end: has digits — leaving it alone")
             return
         }
 
@@ -275,13 +275,13 @@ final class Switcher {
             other: text(parts.core, target), in: Language(target),
             ignored: ignored
         )
-        debug("конец слова: \(verdict.reason)")
+        debug("word end: \(verdict.reason)")
 
-        // Знак в конце может оказаться буквой другой раскладки: «ve;» в ABC — это «муж».
+        // The trailing symbol may be a letter in the other layout: "ve;" in ABC is "муж".
         if verdict.decision != .switchLayout, !parts.tail.isEmpty,
            !detector.isKnown(text(parts.core, current), in: Language(current)),
            detector.isKnown(text(buffer.word, target), in: Language(target)) {
-            debug("конец слова: вместе со знаком в конце получается слово (\(Language(target).code))")
+            debug("word end: with the trailing symbol it's a word (\(Language(target).code))")
             autoCorrect(buffer.word, from: current, to: target)
             return
         }
@@ -296,13 +296,13 @@ final class Switcher {
         }
     }
 
-    /// Исправить слово (и пробелы после него) в другую раскладку.
+    /// Convert the word (and the spaces after it) to the other layout.
     private func autoCorrect(_ word: [Key], from current: Layout, to target: Layout) {
         let spaces = String(repeating: " ", count: buffer.trailingSpaces)
         var before = text(word, current) + spaces
         var after = converted(word, from: current, to: target) + spaces
 
-        // Короткое слово перед этим (например, «j» перед «ljvt»), если в новой раскладке оно — слово.
+        // A short word before this one (e.g. "j" before "ljvt"), if it is a word in the new layout.
         if let previous = previousShort {
             let previousNew = text(previous, target)
             if detector.isShortWord(previousNew, in: Language(target)) {
@@ -314,76 +314,76 @@ final class Switcher {
 
         let snapshot = buffer.keys
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.autoDelay) { [self] in
-            // Пользователь успел напечатать что-то ещё — решение устарело.
+            // The user has typed something else since — the decision is stale.
             guard buffer.keys == snapshot, !wordLocked else { return }
             guard replace(before, with: after) != .failed else { return }
             select(target)
             lastChange = Change(before: before, after: after, from: current, keys: snapshot, isAuto: true)
             autoCorrectedWord = true
             wordLocked = true
-            print("Автоисправление → \(target.name)")
+            print("Auto-corrected → \(target.name)")
             debug("«\(before)» → «\(after)»")
         }
     }
 
-    // MARK: - Левый ⌥
+    // MARK: - Left Option
 
     private func optionTapped() {
         guard let (current, target) = layouts() else { return }
 
-        // Слова нет — просто переключаем раскладку. Это ручное переключение.
+        // No word — just switch the layout. This counts as a manual switch.
         guard !buffer.isEmpty else {
             select(target)
             manualOverride = true
-            print("Раскладка → \(target.name)")
+            print("Layout → \(target.name)")
             return
         }
 
-        // Сразу после изменения (автоматического или ⌥) — точно вернуть предыдущий вариант.
+        // Right after a change (automatic or Option) — restore the previous version exactly.
         if let change = lastChange, change.keys == buffer.keys {
             guard replace(change.after, with: change.before) != .failed else { return }
             select(change.from)
             if change.isAuto { rememberUndo(in: change.from) }
-            // Следующий ⌥ снова переключит туда-обратно.
+            // The next Option tap toggles back and forth again.
             lastChange = Change(before: change.after, after: change.before, from: current, keys: buffer.keys, isAuto: false)
             wordLocked = true
-            print(change.isAuto ? "Отменил автоисправление → \(change.from.name)" : "Вернул слово → \(change.from.name)")
+            print(change.isAuto ? "Undid auto-correction → \(change.from.name)" : "Restored word → \(change.from.name)")
             return
         }
 
-        // Иначе — перепечатать слово в другой раскладке (знаки в конце — как напечатаны).
+        // Otherwise — retype the word in the other layout (trailing symbols stay as typed).
         let spaces = String(repeating: " ", count: buffer.trailingSpaces)
         let before = text(buffer.word, current) + spaces
         let after = converted(buffer.word, from: current, to: target) + spaces
         guard replace(before, with: after) != .failed else { return }
         select(target)
-        if autoCorrectedWord { rememberUndo(in: target) } // по сути, отмена автоисправления
+        if autoCorrectedWord { rememberUndo(in: target) } // effectively an undo of the auto-correction
         lastChange = Change(before: before, after: after, from: current, keys: buffer.keys, isAuto: false)
         wordLocked = true
-        print("Перепечатал слово → \(target.name)")
+        print("Retyped word → \(target.name)")
     }
 
-    /// Запомнить слово, исправление которого отменили (короткие не запоминаем: «d» ≠ всегда «d»).
+    /// Remember a word whose correction was undone (short ones aren't remembered: "d" isn't always "d").
     private func rememberUndo(in layout: Layout) {
         guard let parts = split(buffer.word, in: layout) else { return }
         let word = text(parts.core, layout).lowercased()
         guard word.count > ShortWords.maxLength else { return }
         ignored.insert(word)
-        debug("запомнил: «\(word)» больше не исправлять")
+        debug("remembered: won't correct \"\(word)\" again")
     }
 
-    // MARK: - Помощники
+    // MARK: - Helpers
 
-    /// Заменить текст перед курсором: через AX, а где AX не работает — нажатиями в приложение.
+    /// Replace text before the caret: via AX, or with keystrokes to the app where AX doesn't work.
     private func replace(_ before: String, with newText: String) -> ReplaceResult {
         var after = newText
         let app = NSWorkspace.shared.frontmostApplication
         let appID = app?.bundleIdentifier ?? app?.localizedName ?? "?"
 
         if keystrokeApps.contains(appID) {
-            // Прежде чем стирать, убедимся, что перед курсором именно наш текст.
+            // Before deleting, make sure the text before the caret is ours.
             if let now = TextReplacer.textBeforeCaret(length: before.utf16.count), now != before {
-                // Регистр могло поменять само приложение — это то же слово.
+                // The app may have changed the case itself — it's still the same word.
                 guard now.lowercased() == before.lowercased() else {
                     print(TextReplacer.Failure.textMismatch)
                     return .failed
@@ -393,37 +393,37 @@ final class Switcher {
         } else {
             do {
                 try TextReplacer.replaceBeforeCaret(count: before.utf16.count, expected: before, with: after)
-                debug("заменил через AX")
+                debug("replaced via AX")
                 return .done
             } catch let failure as TextReplacer.Failure where failure.isUnsafeForKeystrokes {
-                // Перед курсором не то слово или осталось выделение — нажатия Delete стёрли бы лишнее.
+                // Wrong word before the caret or a selection is left — Delete keystrokes would erase too much.
                 print(failure)
                 return .failed
             } catch TextReplacer.Failure.notApplied {
                 keystrokeApps.insert(appID)
-                debug("в «\(app?.localizedName ?? appID)» AX не меняет текст — дальше сразу нажатиями")
+                debug("AX doesn't change text in \"\(app?.localizedName ?? appID)\" — using keystrokes from now on")
             } catch TextReplacer.Failure.ax(_, .apiDisabled) {
-                // «Нет доступа» — приложение не разрешено. Нажатия туда тоже не дойдут,
-                // поэтому ничего не делаем и раскладку не переключаем.
-                if deniedApps.insert(appID).inserted { // сообщаем один раз на приложение
-                    print("«\(app?.localizedName ?? appID)» не разрешено: добавьте его в «Обход защиты системы и приложений» → (приложение, из которого запущен KeySwitch) → ⓘ.")
+                // "No access" — the app is not allowed. Keystrokes won't get there either,
+                // so do nothing and don't switch the layout.
+                if deniedApps.insert(appID).inserted { // report once per app
+                    print("\"\(app?.localizedName ?? appID)\" is not allowed: add it in System & App Protection Override → (the app KeySwitch runs from) → ⓘ.")
                 }
                 return .failed
             } catch {
-                debug("\(error) — пробую нажатиями в приложение")
+                debug("\(error) — trying keystrokes to the app")
             }
         }
 
         let pid = app?.processIdentifier
         KeyPoster.backspace(times: before.count, to: pid)
         KeyPoster.type(after, to: pid)
-        debug("отправил нажатия")
+        debug("sent keystrokes")
         return .sent
     }
 
     private func select(_ layout: Layout) {
         ownSwitchUntil = ProcessInfo.processInfo.systemUptime + Self.ownSwitchWindow
-        do { try Keyboard.select(id: layout.id) } catch { print("Ошибка: \(error)") }
+        do { try Keyboard.select(id: layout.id) } catch { print("Error: \(error)") }
     }
 
     private func layouts() -> (Layout, Layout)? {
@@ -432,7 +432,7 @@ final class Switcher {
         return (current, target)
     }
 
-    /// Разделить слово на буквы и хвост из знаков препинания в конце (как они напечатаны сейчас).
+    /// Split the word into letters and a tail of trailing punctuation (as currently typed).
     private func split(_ keys: [Key], in layout: Layout) -> (core: [Key], tail: [Key])? {
         guard !keys.isEmpty else { return nil }
         var coreEnd = keys.count
@@ -442,8 +442,8 @@ final class Switcher {
         return (Array(keys[..<coreEnd]), Array(keys[coreEnd...]))
     }
 
-    /// Слово в другой раскладке: буквы переводим, знаки препинания в конце оставляем как напечатаны —
-    /// кроме случая, когда со знаком (он же буква другой раскладки) получается слово: «ve;» → «муж».
+    /// The word in the other layout: letters are converted, trailing punctuation stays as typed —
+    /// unless together with the symbol (a letter in the other layout) it forms a word: "ve;" → "муж".
     private func converted(_ word: [Key], from current: Layout, to target: Layout) -> String {
         guard let parts = split(word, in: current), !parts.tail.isEmpty else { return text(word, target) }
         let whole = text(word, target)
@@ -465,7 +465,7 @@ final class Switcher {
 }
 
 extension CGEvent {
-    /// Символ, который напечатает это нажатие в текущей раскладке.
+    /// The character this keystroke types in the current layout.
     var typedText: String {
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
@@ -475,7 +475,7 @@ extension CGEvent {
 }
 
 extension String {
-    /// Есть ли видимый символ (не пустая строка и не управляющий символ вроде Return).
+    /// Has a visible character (not empty and not a control character like Return).
     var isPrintable: Bool {
         !isEmpty && !unicodeScalars.contains { $0.properties.generalCategory == .control }
     }

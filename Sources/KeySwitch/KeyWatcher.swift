@@ -1,11 +1,11 @@
 import CoreGraphics
 
-/// Отладочный режим: печатает в Терминал каждое нажатие. Ничего не сохраняет.
+/// Debug mode: prints every keystroke to Terminal. Saves nothing.
 enum KeyWatcher {
     @MainActor
     static func run() throws -> Never {
         try EventTap.requirePermissions(post: false)
-        print("Слежу за нажатиями. Печатайте в любом приложении. Остановить: Ctrl+C.")
+        print("Watching keystrokes. Type in any app. Stop: Ctrl+C.")
         try EventTap.run(types: [.keyDown, .flagsChanged]) { type, event in
             print(describe(type, event))
         }
@@ -16,14 +16,14 @@ enum KeyWatcher {
         let mods = modifierSymbols(event.flags)
 
         if type == .flagsChanged {
-            let name = KeyNames.modifiers[code] ?? "модификатор"
-            return "модиф.   код \(pad(code))  \(name)  → зажаты: \(mods.isEmpty ? "ничего" : mods)"
+            let name = KeyNames.modifiers[code] ?? "modifier"
+            return "modifier code \(pad(code))  \(name)  → held: \(mods.isEmpty ? "nothing" : mods)"
         }
 
         let text = event.typedText
-        let key = KeyNames.special[code] ?? (text.isPrintable ? "«\(text)»" : "без символа")
+        let key = KeyNames.special[code] ?? (text.isPrintable ? "\"\(text)\"" : "no character")
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-        return "клавиша  код \(pad(code))  \(key)\(mods.isEmpty ? "" : "  с \(mods)")\(isRepeat ? "  (повтор)" : "")"
+        return "key      code \(pad(code))  \(key)\(mods.isEmpty ? "" : "  with \(mods)")\(isRepeat ? "  (repeat)" : "")"
     }
 
     private static func modifierSymbols(_ flags: CGEventFlags) -> String {
@@ -42,19 +42,19 @@ enum KeyWatcher {
     }
 }
 
-/// Названия клавиш, у которых нет печатного символа.
+/// Names of keys that have no printable character.
 enum KeyNames {
     static let special: [Int64: String] = [
-        36: "Return ⏎", 48: "Tab ⇥", 49: "Пробел ␣", 51: "Delete ⌫", 53: "Esc ⎋",
+        36: "Return ⏎", 48: "Tab ⇥", 49: "Space ␣", 51: "Delete ⌫", 53: "Esc ⎋",
         117: "Fn-Delete ⌦", 123: "←", 124: "→", 125: "↓", 126: "↑",
         179: "🌐 Globe",
     ]
 
     static let modifiers: [Int64: String] = [
-        56: "левый Shift", 60: "правый Shift",
-        55: "левый ⌘", 54: "правый ⌘",
-        58: "левый ⌥", 61: "правый ⌥",
-        59: "левый ⌃", 62: "правый ⌃",
+        56: "Left Shift", 60: "Right Shift",
+        55: "Left ⌘", 54: "Right ⌘",
+        58: "Left ⌥", 61: "Right ⌥",
+        59: "Left ⌃", 62: "Right ⌃",
         57: "Caps Lock", 63: "Fn",
     ]
 }

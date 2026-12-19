@@ -1,7 +1,7 @@
 import AppKit
 
-/// Словарь на основе встроенной проверки орфографии macOS (русский и английский).
-/// Работает без сети. Ответы кэшируются, чтобы не спрашивать одно и то же на каждом нажатии.
+/// Dictionary based on the built-in macOS spell checker (Russian and English).
+/// Works offline. Answers are cached so the same thing isn't asked on every keystroke.
 @MainActor
 final class SpellLexicon: Lexicon {
     private let checker = NSSpellChecker.shared
@@ -30,7 +30,7 @@ final class SpellLexicon: Lexicon {
 
     private func cached(_ key: String, _ compute: () -> Bool) -> Bool {
         if let value = cache[key] { return value }
-        if cache.count > 5_000 { cache.removeAll() } // не даём кэшу расти бесконечно
+        if cache.count > 5_000 { cache.removeAll() } // keep the cache from growing forever
         let value = compute()
         cache[key] = value
         return value

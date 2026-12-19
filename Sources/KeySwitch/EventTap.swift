@@ -10,52 +10,52 @@ enum EventTapError: Error, CustomStringConvertible {
         switch self {
         case .noListenPermission:
             """
-            Нет разрешения «Мониторинг ввода».
-            Системные настройки → Конфиденциальность и безопасность → Мониторинг ввода:
-            включите приложение, из которого запускаете программу,
-            затем полностью перезапустите это приложение и запустите команду снова.
+            No Input Monitoring permission.
+            System Settings → Privacy & Security → Input Monitoring:
+            turn on the app you run KeySwitch from,
+            then fully restart that app and run the command again.
             """
         case .noPostPermission:
             """
-            Нет разрешения нажимать клавиши (нужно, чтобы стирать и печатать слово).
-            Системные настройки → Конфиденциальность и безопасность →
-            «Обход защиты системы и приложений» (в macOS до 27 — «Универсальный доступ»):
-            включите приложение, из которого запускаете программу,
-            затем полностью закройте его (⌘Q), откройте снова и запустите команду ещё раз.
+            No permission to press keys (needed to erase and type the word).
+            System Settings → Privacy & Security →
+            System & App Protection Override (before macOS 27 — Accessibility):
+            turn on the app you run KeySwitch from,
+            then fully quit it (⌘Q), open it again and run the command once more.
             """
         case .tapFailed:
-            "Не удалось подписаться на нажатия клавиш."
+            "Couldn't subscribe to keystrokes."
         }
     }
 }
 
-/// Подписка на события клавиатуры и мыши через CGEventTap в режиме «только слушать»:
-/// события видны, но идут дальше без изменений. Свои (помеченные) события пропускаются.
+/// Subscription to keyboard and mouse events via a listen-only CGEventTap:
+/// events are visible but pass through unchanged. Our own (marked) events are skipped.
 enum EventTap {
     nonisolated(unsafe) fileprivate static var tap: CFMachPort?
     nonisolated(unsafe) fileprivate static var handler: (@MainActor (CGEventType, CGEvent) -> Void)?
 
-    /// Проверить разрешения; при отсутствии — показать системный запрос и выбросить ошибку.
+    /// Check permissions; if missing, show the system prompt and throw an error.
     static func requirePermissions(post: Bool) throws {
         if !CGPreflightListenEventAccess() {
             CGRequestListenEventAccess()
             throw EventTapError.noListenPermission
         }
         if post, !CGPreflightPostEventAccess() {
-            // В macOS 27 разрешение выдаётся для отдельных приложений, и общая проверка
-            // может отвечать «нет», хотя в разрешённых приложениях всё работает.
-            // Поэтому не останавливаемся: исправление работает в приложениях из списка
-            // «Обход защиты системы и приложений» → (приложение, из которого запущена программа).
+            // In macOS 27 the permission is granted per app, and the global check
+            // may answer "no" even though everything works in the allowed apps.
+            // So don't stop: correction works in the apps listed under
+            // System & App Protection Override → (the app KeySwitch runs from).
             print("""
-            Исправление работает только в приложениях, которые разрешены в
-            Системные настройки → Конфиденциальность и безопасность → «Обход защиты системы и приложений»
-            → (приложение, из которого запущен KeySwitch) → ⓘ → список приложений.
+            Correction works only in apps allowed in
+            System Settings → Privacy & Security → System & App Protection Override
+            → (the app KeySwitch runs from) → ⓘ → list of apps.
 
             """)
         }
     }
 
-    /// Слушать события указанных типов. Не возвращается, пока программу не остановят (Ctrl+C).
+    /// Listen to events of the given types. Doesn't return until the program is stopped (Ctrl+C).
     @MainActor
     static func run(types: [CGEventType], handler: @escaping @MainActor (CGEventType, CGEvent) -> Void) throws -> Never {
         try start(types: types, handler: handler)
@@ -63,7 +63,7 @@ enum EventTap {
         exit(0)
     }
 
-    /// Подписаться на события; обрабатываются, пока работает главный цикл (CFRunLoop или NSApplication).
+    /// Subscribe to events; they are handled while the main loop runs (CFRunLoop or NSApplication).
     @MainActor
     static func start(types: [CGEventType], handler: @escaping @MainActor (CGEventType, CGEvent) -> Void) throws {
         let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
@@ -86,7 +86,7 @@ enum EventTap {
     }
 }
 
-/// Колбэк системы. Вызывается на главном потоке, потому что источник добавлен в его run loop.
+/// System callback. Called on the main thread because the source is added to its run loop.
 private func tapCallback(
     proxy: CGEventTapProxy,
     type: CGEventType,
@@ -95,11 +95,11 @@ private func tapCallback(
 ) -> Unmanaged<CGEvent>? {
     switch type {
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
-        // Система иногда отключает перехватчик — включаем обратно.
+        // The system sometimes disables the tap — turn it back on.
         if let tap = EventTap.tap { CGEvent.tapEnable(tap: tap, enable: true) }
     default:
         if !KeyPoster.isOurs(event) {
-            // Событие используется синхронно, здесь же, на главном потоке, — гонки нет.
+            // The event is used synchronously, right here on the main thread — no race.
             nonisolated(unsafe) let event = event
             MainActor.assumeIsolated { EventTap.handler?(type, event) }
         }

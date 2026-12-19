@@ -1,33 +1,6 @@
-import AppKit
 import SwiftUI
 
-/// Окно настроек: одно на всё приложение, открывается из меню.
-@MainActor
-final class SettingsWindow {
-    private let settings: AppSettings
-    private var window: NSWindow?
-
-    init(settings: AppSettings) {
-        self.settings = settings
-    }
-
-    func show() {
-        if window == nil {
-            let controller = NSHostingController(rootView: SettingsView(settings: settings))
-            controller.sizingOptions = .preferredContentSize // окно меняет высоту вместе со списком
-            let window = NSWindow(contentViewController: controller)
-            window.title = "KeySwitch Settings"
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.center()
-            self.window = window
-        }
-        settings.refresh()
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
-    }
-}
-
+/// The settings window (the Settings scene in KeySwitchApp).
 struct SettingsView: View {
     @Bindable var settings: AppSettings
 
@@ -103,6 +76,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .background(SettingsWindowReader())
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in

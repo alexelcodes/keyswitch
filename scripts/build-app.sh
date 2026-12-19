@@ -1,7 +1,7 @@
 #!/bin/bash
-# Собирает KeySwitch.app в папке build/ (без Xcode).
-#   ./scripts/build-app.sh            — только собрать
-#   ./scripts/build-app.sh --install  — собрать, положить в /Applications и запустить
+# Builds KeySwitch.app in the build/ folder (no Xcode needed).
+#   ./scripts/build-app.sh            — build only
+#   ./scripts/build-app.sh --install  — build, copy to /Applications and launch
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,10 +15,10 @@ cp "$BIN" "$APP/Contents/MacOS/KeySwitch"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-# Подпись без сертификата (ad-hoc). macOS привязывает разрешения к подписи,
-# поэтому после пересборки разрешения, возможно, придётся выдать заново.
+# Ad-hoc signature (no certificate). macOS ties permissions to the signature,
+# so after a rebuild you may need to grant permissions again.
 codesign --force --sign - --identifier com.alexelcodes.keyswitch "$APP"
-echo "Собрано: $(pwd)/$APP"
+echo "Built: $(pwd)/$APP"
 
 if [[ "${1:-}" == "--install" ]]; then
     DEST="/Applications/KeySwitch.app"
@@ -26,5 +26,5 @@ if [[ "${1:-}" == "--install" ]]; then
     rm -rf "$DEST"
     cp -R "$APP" "$DEST"
     open "$DEST"
-    echo "Установлено и запущено: $DEST"
+    echo "Installed and launched: $DEST"
 fi

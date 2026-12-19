@@ -6,9 +6,10 @@ struct KeySwitch {
     static func main() {
         let arguments = CommandLine.arguments.dropFirst()
 
-        // Запуск как приложения: двойной щелчок по KeySwitch.app или команда `app`.
+        // Run as an app: double-clicking KeySwitch.app or the `app` command.
         if arguments.first == "app" || (arguments.isEmpty && Bundle.main.bundlePath.hasSuffix(".app")) {
-            MenuBarApp.run()
+            KeySwitchApp.main()
+            exit(0)
         }
 
         let command = arguments.first ?? "show"
@@ -17,13 +18,13 @@ struct KeySwitch {
             switch command {
             case "show":
                 let layout = Keyboard.current()
-                print("Текущая раскладка: \(layout.name)  (\(layout.id))")
+                print("Current layout: \(layout.name)  (\(layout.id))")
 
             case "list":
                 let current = Keyboard.current()
                 for layout in Keyboard.layouts() {
                     let mark = layout.id == current.id ? "→" : " "
-                    print("\(mark) \(layout.name)  (\(layout.id), язык: \(layout.languages.first ?? "?"))")
+                    print("\(mark) \(layout.name)  (\(layout.id), language: \(layout.languages.first ?? "?"))")
                 }
 
             case "toggle":
@@ -40,19 +41,19 @@ struct KeySwitch {
 
             default:
                 print("""
-                Использование: KeySwitch [команда]
-                  show    — показать текущую раскладку (по умолчанию)
-                  list    — список включённых раскладок
-                  toggle  — переключить ABC ⇄ Русская
-                  watch   — показывать нажатия клавиш (нужен «Мониторинг ввода»)
-                  run     — рабочий режим: левый ⌥ перепечатывает слово в другой раскладке
-                            (нужны «Мониторинг ввода» и «Обход защиты системы и приложений»)
-                  run --debug — то же, но с подробностями замены (показывает текст перед курсором)
-                  app     — запустить со значком в строке меню (так же запускается KeySwitch.app)
+                Usage: KeySwitch [command]
+                  show    — show the current layout (default)
+                  list    — list enabled layouts
+                  toggle  — toggle ABC ⇄ Russian
+                  watch   — show keystrokes (needs Input Monitoring)
+                  run     — working mode: auto-correction, Left Option retypes the word in the other layout
+                            (needs Input Monitoring and System & App Protection Override)
+                  run --debug — the same, with replacement details (shows the text before the caret)
+                  app     — run with the menu bar icon (KeySwitch.app runs this way too)
                 """)
             }
         } catch {
-            FileHandle.standardError.write(Data("Ошибка: \(error)\n".utf8))
+            FileHandle.standardError.write(Data("Error: \(error)\n".utf8))
             exit(1)
         }
     }

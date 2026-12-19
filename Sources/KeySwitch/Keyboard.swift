@@ -1,12 +1,12 @@
 import Carbon
 
-/// Раскладка клавиатуры в удобном для нас виде.
+/// A keyboard layout in a convenient form.
 struct Layout: Sendable, Equatable {
-    /// Системный идентификатор, например "com.apple.keylayout.ABC".
+    /// System identifier, e.g. "com.apple.keylayout.ABC".
     let id: String
-    /// Название, как в меню ввода, например "ABC" или "Русская".
+    /// Name as in the input menu, e.g. "ABC" or "Russian".
     let name: String
-    /// Языки раскладки, например ["ru"].
+    /// Layout languages, e.g. ["ru"].
     let languages: [String]
 
     var isRussian: Bool { languages.contains("ru") }
@@ -18,26 +18,26 @@ enum KeyboardError: Error, CustomStringConvertible {
 
     var description: String {
         switch self {
-        case .layoutNotFound(let what): "Раскладка не найдена: \(what)"
-        case .selectFailed(let id, let status): "Не удалось включить \(id) (код \(status))"
+        case .layoutNotFound(let what): "Layout not found: \(what)"
+        case .selectFailed(let id, let status): "Couldn't switch to \(id) (code \(status))"
         }
     }
 }
 
-/// Работа с раскладками через Text Input Sources (Carbon).
+/// Working with layouts via Text Input Sources (Carbon).
 enum Keyboard {
-    /// Текущая раскладка клавиатуры.
+    /// The current keyboard layout.
     static func current() -> Layout {
         let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
         return layout(from: source)
     }
 
-    /// Все включённые раскладки, на которые можно переключиться.
+    /// All enabled layouts that can be switched to.
     static func layouts() -> [Layout] {
         sources().map(layout(from:))
     }
 
-    /// Переключиться на раскладку с указанным ID.
+    /// Switch to the layout with the given ID.
     static func select(id: String) throws {
         guard let source = sources().first(where: { string(of: $0, kTISPropertyInputSourceID) == id }) else {
             throw KeyboardError.layoutNotFound(id)
@@ -46,19 +46,19 @@ enum Keyboard {
         guard status == noErr else { throw KeyboardError.selectFailed(id, status) }
     }
 
-    /// Раскладка, на которую надо переключиться: с русской на латинскую и наоборот.
+    /// The layout to switch to: from Russian to Latin and back.
     static func opposite(of layout: Layout) throws -> Layout {
         let all = layouts()
         let target = layout.isRussian
             ? all.first { !$0.isRussian }
             : all.first { $0.isRussian }
         guard let target else {
-            throw KeyboardError.layoutNotFound(layout.isRussian ? "латинская" : "русская")
+            throw KeyboardError.layoutNotFound(layout.isRussian ? "Latin" : "Russian")
         }
         return target
     }
 
-    /// Переключить ABC ⇄ Русская. Возвращает новую раскладку.
+    /// Toggle ABC ⇄ Russian. Returns the new layout.
     @discardableResult
     static func toggle() throws -> Layout {
         let target = try opposite(of: current())
@@ -66,8 +66,8 @@ enum Keyboard {
         return target
     }
 
-    /// Текст, который напечатают эти клавиши в указанной раскладке.
-    /// Например, клавиши `ghbdtn` в русской раскладке дадут «привет».
+    /// The text these keys type in the given layout.
+    /// For example, the keys `ghbdtn` in the Russian layout give "привет".
     static func text(for keys: [Key], in layout: Layout) throws -> String {
         guard let source = cachedSource(id: layout.id),
               let pointer = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
@@ -107,10 +107,10 @@ enum Keyboard {
         }
     }
 
-    // MARK: - Внутреннее
+    // MARK: - Internals
 
-    /// Включённые раскладки клавиатуры, которые можно выбрать.
-    /// Раскладки ищем один раз: перевод клавиш вызывается на каждом нажатии.
+    /// Enabled keyboard layouts that can be selected.
+    /// Layouts are looked up once: key translation runs on every keystroke.
     nonisolated(unsafe) private static var sourceCache: [String: TISInputSource] = [:]
 
     private static func cachedSource(id: String) -> TISInputSource? {
