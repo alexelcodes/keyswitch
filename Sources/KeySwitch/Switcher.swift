@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 
 /// Рабочий режим.
@@ -67,6 +68,9 @@ final class Switcher {
     /// Автоисправление включено (выключается из меню). Левый ⌥ работает в любом случае.
     var autoCorrectEnabled = true
 
+    /// Приложения без автоисправления (терминалы, редакторы кода). Левый ⌥ в них работает.
+    var excludedApps: Set<String> = Set(AppExclusions.defaultExcluded)
+
     /// Запуск из Терминала: работает, пока не нажмут Ctrl+C.
     func run() throws -> Never {
         try start()
@@ -110,9 +114,36 @@ final class Switcher {
         }
     }
 
+    // MARK: - Исключения
+
+    private var frontAppID: String? {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+    }
+
+    /// Совсем не смотреть на нажатия: ввод пароля, менеджер паролей
+    /// или приложение, в котором macOS всё равно не даёт менять текст.
+    private func ignoresInput() -> Bool {
+        // Защищённый ввод: поле пароля, sudo в Терминале и т. п.
+        if IsSecureEventInputEnabled() { return true }
+        guard let id = frontAppID else { return false }
+        return AppExclusions.passwordManagers.contains(id) || deniedApps.contains(id)
+    }
+
+    /// Автоисправление включено и текущее приложение не в исключениях.
+    private var autoCorrectsHere: Bool {
+        guard autoCorrectEnabled else { return false }
+        guard let id = frontAppID else { return true }
+        return !excludedApps.contains(id)
+    }
+
     // MARK: - События
 
     private func handle(_ type: CGEventType, _ event: CGEvent) {
+        if type == .keyDown || type == .flagsChanged, ignoresInput() {
+            optionCancelled = true
+            resetWord()
+            return
+        }
         switch type {
         case .keyDown: keyDown(event)
         case .flagsChanged: flagsChanged(event)
@@ -203,7 +234,7 @@ final class Switcher {
 
     /// Во время набора: исправляем, как только ясно, что слово начато не в той раскладке.
     private func checkMidWord() {
-        guard autoCorrectEnabled, !manualOverride, !wordLocked,
+        guard autoCorrectsHere, !manualOverride, !wordLocked,
               let (current, target) = layouts(),
               let parts = split(buffer.word, in: current), parts.tail.isEmpty,
               !hasDigits(buffer.word, current)
@@ -222,7 +253,7 @@ final class Switcher {
 
     /// После пробела: окончательное решение по слову.
     private func checkWordEnd() {
-        guard autoCorrectEnabled, !wordLocked else { return }
+        guard autoCorrectsHere, !wordLocked else { return }
         if manualOverride {
             manualOverride = false
             previousShort = nil

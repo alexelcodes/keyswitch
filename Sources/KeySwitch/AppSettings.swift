@@ -1,14 +1,33 @@
 import AppKit
 import Observation
 import ServiceManagement
+import UniformTypeIdentifiers
 
 /// Настройки приложения и состояние разрешений. Окно настроек и меню читают их отсюда.
 @MainActor @Observable
 final class AppSettings {
     private static let autoCorrectKey = "autoCorrectEnabled"
+    private static let excludedAppsKey = "excludedApps"
+
+    /// Приложение из списка исключений, для показа в настройках.
+    struct ExcludedApp: Identifiable {
+        let id: String // bundle ID
+        let name: String
+        let icon: NSImage
+    }
 
     /// Вызывается при включении/выключении автоисправления (подключает Switcher).
     @ObservationIgnored var onAutoCorrectChange: ((Bool) -> Void)?
+    /// Вызывается при изменении списка исключений.
+    @ObservationIgnored var onExcludedAppsChange: ((Set<String>) -> Void)?
+
+    /// Bundle ID приложений без автоисправления.
+    var excludedApps: [String] {
+        didSet {
+            UserDefaults.standard.set(excludedApps, forKey: Self.excludedAppsKey)
+            onExcludedAppsChange?(Set(excludedApps))
+        }
+    }
 
     var autoCorrect: Bool {
         didSet {
@@ -24,6 +43,7 @@ final class AppSettings {
 
     init() {
         autoCorrect = UserDefaults.standard.object(forKey: Self.autoCorrectKey) as? Bool ?? true
+        excludedApps = UserDefaults.standard.stringArray(forKey: Self.excludedAppsKey) ?? AppExclusions.defaultExcluded
         refresh()
     }
 
@@ -50,6 +70,41 @@ final class AppSettings {
         refresh()
     }
 
+    // MARK: - Исключения
+
+    /// Исключения, которые установлены на этом Mac (остальные из списка по умолчанию не показываем).
+    var installedExcludedApps: [ExcludedApp] {
+        excludedApps.compactMap { id -> ExcludedApp? in
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+            let name = FileManager.default.displayName(atPath: url.path)
+            return ExcludedApp(
+                id: id,
+                name: name.hasSuffix(".app") ? String(name.dropLast(4)) : name,
+                icon: NSWorkspace.shared.icon(forFile: url.path)
+            )
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Выбрать приложение в «Программах» и добавить в исключения.
+    func addExcludedApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Exclude"
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            if let id = Bundle(url: url)?.bundleIdentifier, !excludedApps.contains(id) {
+                excludedApps.append(id)
+            }
+        }
+    }
+
+    func removeExcludedApp(_ id: String) {
+        excludedApps.removeAll { $0 == id }
+    }
+
     // MARK: - Системные настройки
 
     func openInputMonitoringSettings() {
@@ -57,8 +112,8 @@ final class AppSettings {
     }
 
     func openProtectionSettings() {
-        // У нового раздела macOS 27 нет известной прямой ссылки — открываем «Конфиденциальность и безопасность».
-        open("x-apple.systempreferences:com.apple.preference.security?Privacy")
+        // В macOS 27 под этим именем открывается «Обход защиты системы и приложений».
+        open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
     }
 
     func openLoginItemsSettings() {

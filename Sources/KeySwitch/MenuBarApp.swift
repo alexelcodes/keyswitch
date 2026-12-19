@@ -32,6 +32,10 @@ final class MenuBarApp: NSObject, NSMenuDelegate {
         statusItem = item
 
         switcher.autoCorrectEnabled = settings.autoCorrect
+        switcher.excludedApps = Set(settings.excludedApps)
+        settings.onExcludedAppsChange = { [weak self] apps in
+            self?.switcher.excludedApps = apps
+        }
         settings.onAutoCorrectChange = { [weak self] enabled in
             self?.switcher.autoCorrectEnabled = enabled
             self?.updateIcon()
