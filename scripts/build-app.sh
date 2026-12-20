@@ -2,6 +2,7 @@
 # Builds KeySwitch.app in the build/ folder (no Xcode needed).
 #   ./scripts/build-app.sh            — build only
 #   ./scripts/build-app.sh --install  — build, copy to /Applications and launch
+#   ./scripts/build-app.sh --zip      — build and pack build/KeySwitch.zip for GitHub Releases
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,4 +28,11 @@ if [[ "${1:-}" == "--install" ]]; then
     cp -R "$APP" "$DEST"
     open "$DEST"
     echo "Installed and launched: $DEST"
+fi
+
+if [[ "${1:-}" == "--zip" ]]; then
+    ZIP="build/KeySwitch.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    echo "Packed: $(pwd)/$ZIP"
 fi
