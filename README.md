@@ -31,7 +31,7 @@ Typed `ghbdtn` instead of `привет`? KeySwitch notices and fixes the word i
 
 ### Build from source
 
-Needs Swift 6 (`xcode-select --install`).
+Needs Swift 6.4 or later (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/alexelcodes/keyswitch.git
